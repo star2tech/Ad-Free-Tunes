@@ -77,9 +77,19 @@ router.post("/import/spotify-playlist", async (req, res): Promise<void> => {
   try {
     const r = await axios.get(`https://api.spotify.com/v1/playlists/${playlistId}`, { headers });
     spotifyPlaylist = r.data;
-  } catch (err) {
+  } catch (err: unknown) {
     logger.error({ err }, "Failed to fetch Spotify playlist");
-    res.status(422).json({ error: "Failed to fetch playlist from Spotify" });
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    if (status === 403) {
+      res.status(422).json({
+        error:
+          "Spotify denied access (403). Your Spotify app is in Development Mode — go to developer.spotify.com/dashboard → your app → Settings → User Management, and add your Spotify account email as a test user. Then try again.",
+      });
+    } else if (status === 404) {
+      res.status(422).json({ error: "Playlist not found. Make sure the playlist is public and the URL is correct." });
+    } else {
+      res.status(422).json({ error: `Failed to fetch playlist from Spotify (status ${status ?? "unknown"})` });
+    }
     return;
   }
 
