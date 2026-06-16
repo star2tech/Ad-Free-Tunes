@@ -33,29 +33,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playerRef = useRef<any>(null);
   const progressInterval = useRef<number | null>(null);
+  const pendingVideoIdRef = useRef<string | null>(null);
+  // Stable ref to nextTrack so the YT onStateChange closure never goes stale
+  const nextTrackRef = useRef<(() => void) | null>(null);
 
-  useEffect(() => {
-    // Load YouTube API
-    const tag = document.createElement('script');
-    tag.src = "https://www.youtube.com/iframe_api";
-    const firstScriptTag = document.getElementsByTagName('script')[0];
-    firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag);
-
-    (window as any).onYouTubeIframeAPIReady = () => {
-      // API Ready
-    };
-
-    return () => {
-      if (progressInterval.current) {
-        window.clearInterval(progressInterval.current);
-      }
-    };
-  }, []);
+  // ── Timer helpers ──────────────────────────────────────────────────────────
 
   const startProgressTimer = useCallback(() => {
     if (progressInterval.current) window.clearInterval(progressInterval.current);
     progressInterval.current = window.setInterval(() => {
-      if (playerRef.current && playerRef.current.getCurrentTime) {
+      if (playerRef.current && typeof playerRef.current.getCurrentTime === 'function') {
         setProgress(playerRef.current.getCurrentTime());
       }
     }, 1000);
@@ -68,39 +55,47 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // ── Core player init ───────────────────────────────────────────────────────
+
   const initPlayer = useCallback((videoId: string) => {
     if (!videoId) return;
 
-    if (playerRef.current) {
+    // Player is fully ready — reuse it
+    if (playerRef.current && typeof playerRef.current.loadVideoById === 'function') {
       playerRef.current.loadVideoById(videoId);
       setIsPlaying(true);
       startProgressTimer();
       return;
     }
 
-    // Create player div if not exists
-    let playerDiv = document.getElementById('youtube-player-hidden');
+    // Player ref is stale — destroy and recreate
+    if (playerRef.current) {
+      try { playerRef.current.destroy(); } catch {}
+      playerRef.current = null;
+    }
+
+    // YouTube IFrame API hasn't loaded yet — queue and wait
+    if (!(window as any).YT?.Player) {
+      pendingVideoIdRef.current = videoId;
+      return;
+    }
+
+    // Ensure hidden mount point exists
+    let playerDiv = document.getElementById('yt-player-hidden');
     if (!playerDiv) {
       playerDiv = document.createElement('div');
-      playerDiv.id = 'youtube-player-hidden';
-      playerDiv.style.position = 'absolute';
-      playerDiv.style.top = '-9999px';
-      playerDiv.style.left = '-9999px';
+      playerDiv.id = 'yt-player-hidden';
+      Object.assign(playerDiv.style, {
+        position: 'absolute', top: '-9999px', left: '-9999px',
+      });
       document.body.appendChild(playerDiv);
     }
 
-    playerRef.current = new (window as any).YT.Player('youtube-player-hidden', {
+    playerRef.current = new (window as any).YT.Player('yt-player-hidden', {
       height: '0',
       width: '0',
-      videoId: videoId,
-      playerVars: {
-        autoplay: 1,
-        controls: 0,
-        disablekb: 1,
-        fs: 0,
-        modestbranding: 1,
-        playsinline: 1
-      },
+      videoId,
+      playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1 },
       events: {
         onReady: (event: any) => {
           event.target.setVolume(volume);
@@ -109,56 +104,83 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           startProgressTimer();
         },
         onStateChange: (event: any) => {
-          if (event.data === (window as any).YT.PlayerState.PLAYING) {
+          const YTState = (window as any).YT?.PlayerState;
+          if (!YTState) return;
+          if (event.data === YTState.PLAYING) {
             setIsPlaying(true);
             setDuration(event.target.getDuration());
             startProgressTimer();
-          } else if (event.data === (window as any).YT.PlayerState.PAUSED) {
+          } else if (event.data === YTState.PAUSED) {
             setIsPlaying(false);
             stopProgressTimer();
-          } else if (event.data === (window as any).YT.PlayerState.ENDED) {
+          } else if (event.data === YTState.ENDED) {
             setIsPlaying(false);
             stopProgressTimer();
-            nextTrack();
+            nextTrackRef.current?.();
           }
-        }
-      }
+        },
+      },
     });
   }, [volume, startProgressTimer, stopProgressTimer]);
 
+  // ── Load YouTube IFrame API ────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!(window as any).YT) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(tag);
+    }
+
+    // Called by YouTube when the API is ready
+    (window as any).onYouTubeIframeAPIReady = () => {
+      if (pendingVideoIdRef.current) {
+        const vid = pendingVideoIdRef.current;
+        pendingVideoIdRef.current = null;
+        initPlayer(vid);
+      }
+    };
+
+    return () => {
+      if (progressInterval.current) window.clearInterval(progressInterval.current);
+    };
+  }, [initPlayer]);
+
+  // ── Playback controls ──────────────────────────────────────────────────────
+
   const playTrack = useCallback((track: Track, newQueue?: Track[]) => {
     setCurrentTrack(track);
-    if (newQueue) {
-      setQueue(newQueue);
-    }
+    if (newQueue) setQueue(newQueue);
     setProgress(0);
     setDuration(track.durationMs / 1000);
-    
     if (track.youtubeVideoId) {
       initPlayer(track.youtubeVideoId);
     } else {
       setIsPlaying(false);
-      // Wait for the UI component to fetch the youtubeId and update the track
     }
   }, [initPlayer]);
 
-  // Effect to handle late arriving youtubeId
+  // When a track's youtubeVideoId arrives late (auto-search resolves), start playing
   useEffect(() => {
-    if (currentTrack?.youtubeVideoId && !isPlaying && playerRef.current?.getVideoData?.()?.video_id !== currentTrack.youtubeVideoId) {
+    if (
+      currentTrack?.youtubeVideoId &&
+      !isPlaying &&
+      playerRef.current?.getVideoData?.()?.video_id !== currentTrack.youtubeVideoId
+    ) {
       initPlayer(currentTrack.youtubeVideoId);
     }
   }, [currentTrack?.youtubeVideoId, isPlaying, initPlayer]);
 
   const pause = useCallback(() => {
-    if (playerRef.current && playerRef.current.pauseVideo) {
+    if (playerRef.current && typeof playerRef.current.pauseVideo === 'function') {
       playerRef.current.pauseVideo();
     }
     setIsPlaying(false);
   }, []);
 
   const resume = useCallback(() => {
-    if (currentTrack && !currentTrack.youtubeVideoId) return; // Cannot play yet
-    if (playerRef.current && playerRef.current.playVideo) {
+    if (currentTrack && !currentTrack.youtubeVideoId) return;
+    if (playerRef.current && typeof playerRef.current.playVideo === 'function') {
       playerRef.current.playVideo();
     }
     setIsPlaying(true);
@@ -169,65 +191,50 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     else resume();
   }, [isPlaying, pause, resume]);
 
+  const seekTo = useCallback((seconds: number) => {
+    if (playerRef.current && typeof playerRef.current.seekTo === 'function') {
+      playerRef.current.seekTo(seconds, true);
+      setProgress(seconds);
+    }
+  }, []);
+
   const nextTrack = useCallback(() => {
     if (!currentTrack || queue.length === 0) return;
-    const currentIndex = queue.findIndex(t => t.id === currentTrack.id);
-    if (currentIndex >= 0 && currentIndex < queue.length - 1) {
-      playTrack(queue[currentIndex + 1]);
+    const idx = queue.findIndex(t => t.id === currentTrack.id);
+    if (idx >= 0 && idx < queue.length - 1) {
+      playTrack(queue[idx + 1]);
     } else {
-      // Loop back to start or stop
       setIsPlaying(false);
       setProgress(0);
-      if (playerRef.current && playerRef.current.stopVideo) {
+      if (playerRef.current && typeof playerRef.current.stopVideo === 'function') {
         playerRef.current.stopVideo();
       }
     }
   }, [currentTrack, queue, playTrack]);
 
+  // Keep ref stable so the YT onStateChange closure always sees the latest nextTrack
+  useEffect(() => { nextTrackRef.current = nextTrack; }, [nextTrack]);
+
   const prevTrack = useCallback(() => {
     if (!currentTrack || queue.length === 0) return;
-    if (progress > 3) {
-      // If played for more than 3 seconds, restart current
-      seekTo(0);
-      return;
-    }
-    const currentIndex = queue.findIndex(t => t.id === currentTrack.id);
-    if (currentIndex > 0) {
-      playTrack(queue[currentIndex - 1]);
-    }
-  }, [currentTrack, queue, playTrack, progress]);
+    if (progress > 3) { seekTo(0); return; }
+    const idx = queue.findIndex(t => t.id === currentTrack.id);
+    if (idx > 0) playTrack(queue[idx - 1]);
+  }, [currentTrack, queue, playTrack, progress, seekTo]);
 
   const setVolumeLevel = useCallback((vol: number) => {
     setVolume(vol);
-    if (playerRef.current && playerRef.current.setVolume) {
+    if (playerRef.current && typeof playerRef.current.setVolume === 'function') {
       playerRef.current.setVolume(vol);
-    }
-  }, []);
-
-  const seekTo = useCallback((seconds: number) => {
-    if (playerRef.current && playerRef.current.seekTo) {
-      playerRef.current.seekTo(seconds, true);
-      setProgress(seconds);
     }
   }, []);
 
   return (
     <PlayerContext.Provider
       value={{
-        currentTrack,
-        queue,
-        isPlaying,
-        volume,
-        progress,
-        duration,
-        playTrack,
-        pause,
-        resume,
-        togglePlay,
-        nextTrack,
-        prevTrack,
-        setVolumeLevel,
-        seekTo,
+        currentTrack, queue, isPlaying, volume, progress, duration,
+        playTrack, pause, resume, togglePlay, nextTrack, prevTrack,
+        setVolumeLevel, seekTo,
       }}
     >
       {children}
@@ -237,8 +244,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
 export function usePlayer() {
   const context = useContext(PlayerContext);
-  if (!context) {
-    throw new Error('usePlayer must be used within a PlayerProvider');
-  }
+  if (!context) throw new Error('usePlayer must be used within a PlayerProvider');
   return context;
 }
