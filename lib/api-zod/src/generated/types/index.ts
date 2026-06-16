@@ -17,6 +17,7 @@ export * from './playlistUpdate';
 export * from './playlistWithTracks';
 export * from './searchYoutubeParams';
 export * from './spotifyImportInput';
+export * from './textPlaylistImport';
 export * from './track';
 export * from './youtubeIdInput';
 export * from './youtubeResult';

@@ -78,6 +78,13 @@ export interface YoutubeIdInput {
   youtubeVideoId: string;
 }
 
+export interface TextPlaylistImport {
+  /** @minLength 1 */
+  name: string;
+  /** @minItems 1 */
+  songs: string[];
+}
+
 export interface SpotifyImportInput {
   /** Spotify playlist URL */
   url: string;

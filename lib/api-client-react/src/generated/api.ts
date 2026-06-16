@@ -31,6 +31,7 @@ import type {
   PlaylistWithTracks,
   SearchYoutubeParams,
   SpotifyImportInput,
+  TextPlaylistImport,
   Track,
   YoutubeIdInput,
   YoutubeResult
@@ -1017,6 +1018,77 @@ export function useGetLikedTracks<TData = Awaited<ReturnType<typeof getLikedTrac
 
 
 
+
+export const getImportTextPlaylistUrl = () => {
+
+
+
+
+  return `/api/import/text-playlist`
+}
+
+/**
+ * @summary Create a playlist from a list of song names
+ */
+export const importTextPlaylist = async (textPlaylistImport: TextPlaylistImport, options?: RequestInit): Promise<PlaylistWithTracks> => {
+
+  return customFetch<PlaylistWithTracks>(getImportTextPlaylistUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      textPlaylistImport,)
+  }
+);}
+
+
+
+
+export const getImportTextPlaylistMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importTextPlaylist>>, TError,{data: BodyType<TextPlaylistImport>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importTextPlaylist>>, TError,{data: BodyType<TextPlaylistImport>}, TContext> => {
+
+const mutationKey = ['importTextPlaylist'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importTextPlaylist>>, {data: BodyType<TextPlaylistImport>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  importTextPlaylist(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportTextPlaylistMutationResult = NonNullable<Awaited<ReturnType<typeof importTextPlaylist>>>
+    export type ImportTextPlaylistMutationBody = BodyType<TextPlaylistImport>
+    export type ImportTextPlaylistMutationError = ErrorType<void>
+
+    /**
+ * @summary Create a playlist from a list of song names
+ */
+export const useImportTextPlaylist = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importTextPlaylist>>, TError,{data: BodyType<TextPlaylistImport>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importTextPlaylist>>,
+        TError,
+        {data: BodyType<TextPlaylistImport>},
+        TContext
+      > => {
+      return useMutation(getImportTextPlaylistMutationOptions(options));
+    }
 
 export const getImportSpotifyPlaylistUrl = () => {
 

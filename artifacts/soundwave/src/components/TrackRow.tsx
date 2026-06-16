@@ -1,9 +1,10 @@
 import { useState, useEffect } from "react";
-import { Track } from "@workspace/api-client-react/src/generated/api.schemas";
+import { Track } from "@workspace/api-client-react";
 import { 
   useToggleLikedTrack, 
   getGetLikedTracksQueryKey, 
   useSearchYoutube, 
+  getSearchYoutubeQueryKey,
   useSetTrackYoutubeId,
   getListTracksQueryKey,
   getGetPlaylistQueryKey
@@ -33,9 +34,10 @@ export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
   // We can proactively search for it when rendered, or when clicked. If we search on render, it might cause too many API calls. We'll only search when it is the currentTrack but has no ID, OR if we want to do it aggressively. The prompt says "When a track has no youtubeVideoId yet, auto-trigger..." Let's do it when it renders, but to avoid spamming, maybe we do it if it's in viewport or just right away.
   // Actually, we can just do it in a useEffect if !track.youtubeVideoId
   
+  const searchQuery = { q: `${track.artist} ${track.title}` };
   const { refetch: searchYoutube } = useSearchYoutube(
-    { q: `${track.artist} ${track.title}` },
-    { query: { enabled: false } }
+    searchQuery,
+    { query: { enabled: false, queryKey: getSearchYoutubeQueryKey(searchQuery) } }
   );
 
   useEffect(() => {

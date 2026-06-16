@@ -242,6 +242,19 @@ export const GetLikedTracksResponse = zod.array(GetLikedTracksResponseItem)
 
 
 /**
+ * @summary Create a playlist from a list of song names
+ */
+
+
+
+
+export const ImportTextPlaylistBody = zod.object({
+  "name": zod.string().min(1),
+  "songs": zod.array(zod.string()).min(1)
+})
+
+
+/**
  * @summary Import a Spotify playlist by URL
  */
 export const ImportSpotifyPlaylistBody = zod.object({

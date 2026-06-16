@@ -278,6 +278,27 @@ paths:
                 items:
                   $ref: "#/components/schemas/Track"
 
+  /import/text-playlist:
+    post:
+      operationId: importTextPlaylist
+      tags: [playlists]
+      summary: Create a playlist from a list of song names
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextPlaylistImport"
+      responses:
+        "201":
+          description: Created playlist with matched tracks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaylistWithTracks"
+        "400":
+          description: Invalid input
+
   /import/spotify-playlist:
     post:
       operationId: importSpotifyPlaylist
@@ -455,6 +476,19 @@ components:
       properties:
         youtubeVideoId:
           type: string
+
+    TextPlaylistImport:
+      type: object
+      required: [name, songs]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        songs:
+          type: array
+          items:
+            type: string
+          minItems: 1
 
     SpotifyImportInput:
       type: object
