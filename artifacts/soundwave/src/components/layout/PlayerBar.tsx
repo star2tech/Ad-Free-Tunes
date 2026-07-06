@@ -1,5 +1,5 @@
 import { usePlayer } from "@/context/PlayerContext";
-import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Heart, Youtube } from "lucide-react";
+import { Play, Pause, SkipBack, SkipForward, Volume2, VolumeX, Heart, Youtube, Repeat, Repeat1 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { useToggleLikedTrack, getGetLikedTracksQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -18,11 +18,13 @@ export function PlayerBar() {
     volume, 
     progress, 
     duration, 
+    repeatMode,
     togglePlay, 
     nextTrack, 
     prevTrack, 
     setVolumeLevel,
-    seekTo 
+    seekTo,
+    toggleRepeatMode
   } = usePlayer();
 
   const queryClient = useQueryClient();
@@ -77,16 +79,27 @@ export function PlayerBar() {
           <button onClick={prevTrack} className="text-muted-foreground hover:text-foreground transition">
             <SkipBack className="w-5 h-5" />
           </button>
-          
+
           <button 
             onClick={togglePlay} 
             className="w-10 h-10 rounded-full bg-foreground text-background flex items-center justify-center hover:scale-105 transition"
           >
             {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-1" />}
           </button>
-          
+
           <button onClick={nextTrack} className="text-muted-foreground hover:text-foreground transition">
             <SkipForward className="w-5 h-5" />
+          </button>
+
+          <button
+            onClick={toggleRepeatMode}
+            title={repeatMode === "one" ? "Repeat one" : repeatMode === "all" ? "Repeat playlist" : "Repeat off"}
+            className={`relative transition ${repeatMode === "off" ? "text-muted-foreground hover:text-foreground" : "text-primary"}`}
+          >
+            {repeatMode === "one" ? <Repeat1 className="w-5 h-5" /> : <Repeat className="w-5 h-5" />}
+            {repeatMode !== "off" && (
+              <span className="absolute -bottom-2 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full bg-primary" />
+            )}
           </button>
         </div>
 

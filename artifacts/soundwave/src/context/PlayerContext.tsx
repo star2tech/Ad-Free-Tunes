@@ -8,6 +8,7 @@ interface PlayerState {
   volume: number;
   progress: number;
   duration: number;
+  repeatMode: 'off' | 'all' | 'one';
 }
 
 interface PlayerContextType extends PlayerState {
@@ -19,6 +20,7 @@ interface PlayerContextType extends PlayerState {
   prevTrack: () => void;
   setVolumeLevel: (vol: number) => void;
   seekTo: (seconds: number) => void;
+  toggleRepeatMode: () => void;
 }
 
 const PlayerContext = createContext<PlayerContextType | null>(null);
@@ -30,6 +32,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [volume, setVolume] = useState(50);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>('off');
 
   const playerRef = useRef<any>(null);
   const progressInterval = useRef<number | null>(null);
@@ -200,9 +203,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const nextTrack = useCallback(() => {
     if (!currentTrack || queue.length === 0) return;
+
+    if (repeatMode === 'one') {
+      playTrack(currentTrack, queue);
+      return;
+    }
+
     const idx = queue.findIndex(t => t.id === currentTrack.id);
     if (idx >= 0 && idx < queue.length - 1) {
       playTrack(queue[idx + 1]);
+    } else if (repeatMode === 'all') {
+      playTrack(queue[0], queue);
     } else {
       setIsPlaying(false);
       setProgress(0);
@@ -210,7 +221,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         playerRef.current.stopVideo();
       }
     }
-  }, [currentTrack, queue, playTrack]);
+  }, [currentTrack, queue, playTrack, repeatMode]);
 
   // Keep ref stable so the YT onStateChange closure always sees the latest nextTrack
   useEffect(() => { nextTrackRef.current = nextTrack; }, [nextTrack]);
@@ -229,12 +240,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const toggleRepeatMode = useCallback(() => {
+    setRepeatMode((mode) => {
+      if (mode === 'off') return 'all';
+      if (mode === 'all') return 'one';
+      return 'off';
+    });
+  }, []);
+
   return (
     <PlayerContext.Provider
       value={{
-        currentTrack, queue, isPlaying, volume, progress, duration,
+        currentTrack, queue, isPlaying, volume, progress, duration, repeatMode,
         playTrack, pause, resume, togglePlay, nextTrack, prevTrack,
-        setVolumeLevel, seekTo,
+        setVolumeLevel, seekTo, toggleRepeatMode,
       }}
     >
       {children}
