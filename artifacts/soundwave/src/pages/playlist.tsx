@@ -1,13 +1,16 @@
 import { useRoute } from "wouter";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { 
   useGetPlaylist, 
   getGetPlaylistQueryKey, 
   useDeletePlaylist, 
   getListPlaylistsQueryKey,
-  useUpdatePlaylist
+  useUpdatePlaylist,
+  useListTracks,
+  getListTracksQueryKey,
+  useAddTrackToPlaylist,
 } from "@workspace/api-client-react";
-import { Play, Music, MoreHorizontal, Trash, Image, Link as LinkIcon, X } from "lucide-react";
+import { Play, Music, MoreHorizontal, Trash, Image, Link as LinkIcon, X, Plus, Search, Loader2 } from "lucide-react";
 import { TrackRow } from "@/components/TrackRow";
 import { usePlayer } from "@/context/PlayerContext";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,20 +22,32 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 
 export default function PlaylistDetail() {
   const [match, params] = useRoute("/playlist/:id");
   const id = params?.id ? parseInt(params.id) : 0;
   const [, setLocation] = useLocation();
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
 
   const { data: playlist, isLoading } = useGetPlaylist(id, {
     query: { enabled: !!id, queryKey: getGetPlaylistQueryKey(id) }
   });
 
+  // All library tracks for the "add song" dialog
+  const { data: allTracks } = useListTracks(
+    searchQ ? { q: searchQ } : {},
+    { query: { enabled: addDialogOpen, queryKey: getListTracksQueryKey(searchQ ? { q: searchQ } : {}) } }
+  );
+
   const { playTrack } = usePlayer();
   const deletePlaylist = useDeletePlaylist();
   const updatePlaylist = useUpdatePlaylist();
+  const addTrack = useAddTrackToPlaylist();
   const queryClient = useQueryClient();
 
   if (!match) return null;
@@ -68,7 +83,6 @@ export default function PlaylistDetail() {
     event.target.value = "";
     if (!file) return;
     if (!file.type.startsWith("image/")) return;
-
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") updateCoverArt(reader.result);
@@ -84,6 +98,19 @@ export default function PlaylistDetail() {
 
   const handleRemoveImage = () => {
     updateCoverArt("");
+  };
+
+  const handleAddTrack = (trackId: number) => {
+    addTrack.mutate({ id, data: { trackId } }, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getGetPlaylistQueryKey(id) });
+        queryClient.invalidateQueries({ queryKey: getListPlaylistsQueryKey() });
+        toast.success("Song added to playlist");
+      },
+      onError: () => {
+        toast.error("Failed to add song");
+      }
+    });
   };
 
   if (isLoading) {
@@ -151,6 +178,14 @@ export default function PlaylistDetail() {
           <Play className="w-7 h-7 fill-current ml-1" />
         </button>
 
+        <button
+          onClick={() => { setSearchQ(""); setAddDialogOpen(true); }}
+          className="flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm font-medium transition"
+        >
+          <Plus className="w-4 h-4" />
+          Add Songs
+        </button>
+
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button className="text-muted-foreground hover:text-white transition">
@@ -186,7 +221,12 @@ export default function PlaylistDetail() {
           <div className="text-center py-20 text-muted-foreground">
             <Music className="w-12 h-12 mx-auto mb-4 opacity-20" />
             <p className="text-lg">This playlist is empty</p>
-            <p className="text-sm">Search for songs to add them here.</p>
+            <button
+              onClick={() => { setSearchQ(""); setAddDialogOpen(true); }}
+              className="mt-4 text-primary hover:underline text-sm"
+            >
+              Add songs from your library
+            </button>
           </div>
         ) : (
           <div className="space-y-1">
@@ -194,12 +234,12 @@ export default function PlaylistDetail() {
               <div className="w-12 text-center">#</div>
               <div className="flex-1">Title</div>
               <div className="flex-1 hidden md:block">Album</div>
-              <div className="w-24 text-right pr-8">Time</div>
+              <div className="w-28 text-right pr-4">Time</div>
             </div>
 
             {playlist.tracks.map((track, i) => (
               <TrackRow 
-                key={track.id} 
+                key={`${track.id}-${i}`}
                 track={track} 
                 index={i} 
                 queue={playlist.tracks} 
@@ -209,6 +249,61 @@ export default function PlaylistDetail() {
           </div>
         )}
       </div>
+
+      {/* Add Songs Dialog */}
+      <Dialog open={addDialogOpen} onOpenChange={setAddDialogOpen}>
+        <DialogContent className="bg-card border-border max-w-lg max-h-[80vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="text-white">Add Songs to Playlist</DialogTitle>
+          </DialogHeader>
+
+          <div className="relative mt-2">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input
+              placeholder="Search your library…"
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              className="pl-9 bg-background border-border"
+              autoFocus
+            />
+          </div>
+
+          <div className="flex-1 overflow-y-auto mt-3 space-y-1 min-h-0">
+            {!allTracks ? (
+              <div className="flex items-center justify-center py-10">
+                <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+              </div>
+            ) : allTracks.length === 0 ? (
+              <div className="text-center py-10 text-muted-foreground text-sm">
+                {searchQ ? "No songs match your search" : "Your library is empty. Import some songs first."}
+              </div>
+            ) : (
+              allTracks.map((track) => (
+                <div
+                  key={track.id}
+                  className="flex items-center gap-3 px-3 py-2 rounded-md hover:bg-white/5 transition-colors group"
+                >
+                  <div className="w-9 h-9 bg-secondary rounded overflow-hidden flex-shrink-0">
+                    {track.albumArt && <img src={track.albumArt} alt={track.title} className="w-full h-full object-cover" />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium text-white truncate">{track.title}</div>
+                    <div className="text-xs text-muted-foreground truncate">{track.artist}</div>
+                  </div>
+                  <button
+                    onClick={() => handleAddTrack(track.id)}
+                    disabled={addTrack.isPending}
+                    className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 disabled:opacity-50"
+                  >
+                    <Plus className="w-3 h-3" />
+                    Add
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

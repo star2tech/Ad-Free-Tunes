@@ -249,7 +249,8 @@ export const GetLikedTracksResponse = zod.array(GetLikedTracksResponseItem)
 
 
 export const ImportTextPlaylistBody = zod.object({
-  "name": zod.string().min(1),
+  "name": zod.string().min(1).optional(),
+  "playlistId": zod.number().optional().describe('If provided, add songs to this existing playlist instead of creating a new one'),
   "songs": zod.array(zod.string()).min(1)
 })
 

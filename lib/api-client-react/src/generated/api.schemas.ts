@@ -80,7 +80,9 @@ export interface YoutubeIdInput {
 
 export interface TextPlaylistImport {
   /** @minLength 1 */
-  name: string;
+  name?: string;
+  /** If provided, add songs to this existing playlist instead of creating a new one */
+  playlistId?: number;
   /** @minItems 1 */
   songs: string[];
 }

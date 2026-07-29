@@ -479,11 +479,14 @@ components:
 
     TextPlaylistImport:
       type: object
-      required: [name, songs]
+      required: [songs]
       properties:
         name:
           type: string
           minLength: 1
+        playlistId:
+          type: integer
+          description: If provided, add songs to this existing playlist instead of creating a new one
         songs:
           type: array
           items:

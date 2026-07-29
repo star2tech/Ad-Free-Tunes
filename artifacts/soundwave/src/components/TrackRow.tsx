@@ -6,10 +6,11 @@ import {
   useSearchYoutube, 
   getSearchYoutubeQueryKey,
   useSetTrackYoutubeId,
+  useRemoveTrackFromPlaylist,
   getListTracksQueryKey,
   getGetPlaylistQueryKey
 } from "@workspace/api-client-react";
-import { Play, Heart, Loader2 } from "lucide-react";
+import { Play, Heart, Loader2, Trash2 } from "lucide-react";
 import { usePlayer } from "@/context/PlayerContext";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -17,23 +18,19 @@ interface TrackRowProps {
   track: Track;
   index: number;
   queue: Track[];
-  playlistId?: number; // to invalidate if needed
+  playlistId?: number;
 }
 
 export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
-  const { playTrack, currentTrack, isPlaying } = usePlayer();
+  const { playTrack, currentTrack } = usePlayer();
   const toggleLike = useToggleLikedTrack();
   const setYoutubeId = useSetTrackYoutubeId();
+  const removeTrack = useRemoveTrackFromPlaylist();
   const queryClient = useQueryClient();
   
   const [isSearching, setIsSearching] = useState(false);
   const isCurrent = currentTrack?.id === track.id;
 
-  // Auto-search youtube video if missing and it becomes current track, or just proactively search?
-  // "When a track has no youtubeVideoId yet, auto-trigger useSearchYoutube with "{artist} {title}" query and call useSetTrackYoutubeId with the top result automatically. Show a small spinner on the track row while this happens."
-  // We can proactively search for it when rendered, or when clicked. If we search on render, it might cause too many API calls. We'll only search when it is the currentTrack but has no ID, OR if we want to do it aggressively. The prompt says "When a track has no youtubeVideoId yet, auto-trigger..." Let's do it when it renders, but to avoid spamming, maybe we do it if it's in viewport or just right away.
-  // Actually, we can just do it in a useEffect if !track.youtubeVideoId
-  
   const searchQuery = { q: `${track.artist} ${track.title}` };
   const { refetch: searchYoutube } = useSearchYoutube(
     searchQuery,
@@ -56,7 +53,6 @@ export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
             data: { youtubeVideoId: topResult.videoId }
           });
           
-          // Invalidate everywhere this track might be
           queryClient.invalidateQueries({ queryKey: getGetLikedTracksQueryKey() });
           queryClient.invalidateQueries({ queryKey: getListTracksQueryKey() });
           if (playlistId) {
@@ -70,13 +66,12 @@ export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
       }
     }
 
-    // Only search if it really doesn't have an ID
     if (!track.youtubeVideoId) {
       doSearch();
     }
 
     return () => { mounted = false; };
-  }, [track.id, track.youtubeVideoId, track.artist, track.title]); // exclude other deps to run once
+  }, [track.id, track.youtubeVideoId, track.artist, track.title]);
 
   const handleLike = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -90,6 +85,16 @@ export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
         if (playlistId) {
           queryClient.invalidateQueries({ queryKey: getGetPlaylistQueryKey(playlistId) });
         }
+      }
+    });
+  };
+
+  const handleRemove = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!playlistId) return;
+    removeTrack.mutate({ id: playlistId, trackId: track.id }, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getGetPlaylistQueryKey(playlistId) });
       }
     });
   };
@@ -126,13 +131,24 @@ export function TrackRow({ track, index, queue, playlistId }: TrackRowProps) {
         {track.albumName}
       </div>
       
-      <div className="w-24 text-right flex items-center justify-end gap-4 pr-4">
+      <div className="w-28 text-right flex items-center justify-end gap-3 pr-4">
         <button 
           onClick={handleLike}
           className="opacity-0 group-hover:opacity-100 transition-opacity"
         >
-          <Heart className={`w-5 h-5 ${track.liked ? 'fill-primary text-primary opacity-100' : 'text-muted-foreground hover:text-white'}`} />
+          <Heart className={`w-4 h-4 ${track.liked ? 'fill-primary text-primary opacity-100' : 'text-muted-foreground hover:text-white'}`} />
         </button>
+
+        {playlistId && (
+          <button
+            onClick={handleRemove}
+            className="opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
+            title="Remove from playlist"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
+
         <span className="text-sm text-muted-foreground font-variant-numeric tabular-nums">
           {Math.floor(track.durationMs / 60000)}:{(Math.floor((track.durationMs % 60000) / 1000)).toString().padStart(2, '0')}
         </span>

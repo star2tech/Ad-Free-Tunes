@@ -3,7 +3,7 @@ import axios from "axios";
 import { db, tracksTable, playlistsTable, playlistTracksTable } from "@workspace/db";
 import { ImportTextPlaylistBody } from "@workspace/api-zod";
 import { logger } from "../lib/logger";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const router: IRouter = Router();
 
@@ -63,10 +63,26 @@ router.post("/import/text-playlist", async (req, res): Promise<void> => {
     return;
   }
 
-  const [playlist] = await db
-    .insert(playlistsTable)
-    .values({ name: body.data.name })
-    .returning();
+  // Determine target playlist: use existing or create a new one
+  let playlist: typeof playlistsTable.$inferSelect;
+  if (body.data.playlistId) {
+    const [existing] = await db.select().from(playlistsTable).where(eq(playlistsTable.id, body.data.playlistId));
+    if (!existing) {
+      res.status(404).json({ error: "Playlist not found" });
+      return;
+    }
+    playlist = existing;
+  } else {
+    if (!body.data.name?.trim()) {
+      res.status(400).json({ error: "A playlist name is required when not adding to an existing playlist" });
+      return;
+    }
+    const [created] = await db
+      .insert(playlistsTable)
+      .values({ name: body.data.name.trim() })
+      .returning();
+    playlist = created;
+  }
 
   const insertedTracks: (typeof tracksTable.$inferSelect)[] = [];
 
@@ -92,18 +108,20 @@ router.post("/import/text-playlist", async (req, res): Promise<void> => {
       insertedTracks.push(track);
       await db
         .insert(playlistTracksTable)
-        .values({ playlistId: playlist.id, trackId: track.id })
-        .onConflictDoNothing();
+        .values({ playlistId: playlist.id, trackId: track.id });
     }
   }
 
+  // Update track count
   await db
     .update(playlistsTable)
-    .set({ trackCount: insertedTracks.length })
+    .set({ trackCount: sql`(SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ${playlist.id})` })
     .where(eq(playlistsTable.id, playlist.id));
 
-  res.status(201).json({ ...playlist, trackCount: insertedTracks.length, tracks: insertedTracks });
-  logger.info({ playlistId: playlist.id, trackCount: insertedTracks.length }, "Text playlist imported");
+  const [updatedPlaylist] = await db.select().from(playlistsTable).where(eq(playlistsTable.id, playlist.id));
+
+  res.status(201).json({ ...updatedPlaylist, tracks: insertedTracks });
+  logger.info({ playlistId: playlist.id, trackCount: insertedTracks.length, added: body.data.playlistId ? "to-existing" : "new" }, "Text playlist imported");
 });
 
 export default router;

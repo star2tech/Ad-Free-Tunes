@@ -122,8 +122,7 @@ router.post("/playlists/:id/tracks", async (req, res): Promise<void> => {
   }
   await db
     .insert(playlistTracksTable)
-    .values({ playlistId: params.data.id, trackId: body.data.trackId })
-    .onConflictDoNothing();
+    .values({ playlistId: params.data.id, trackId: body.data.trackId });
   await db
     .update(playlistsTable)
     .set({ trackCount: sql`(SELECT COUNT(*) FROM playlist_tracks WHERE playlist_id = ${params.data.id})` })
